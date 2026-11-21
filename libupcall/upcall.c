@@ -20,7 +20,6 @@
 #define _GNU_SOURCE
 
 #include <sys/syscall.h>
-#include <sys/sysinfo.h>
 #include <pthread.h>
 #include <sched.h>
 #include <stddef.h>
@@ -326,9 +325,22 @@ size_t upcall_buf_sz(void)
 	return g_buf_sz;
 }
 
+/*
+ * The CPUs this process can run on: one worker goes on each. Their numbers
+ * can have gaps (offline CPUs, taskset). Returns the count or -errno.
+ */
+static int worker_cpus(cpu_set_t *set)
+{
+	if (sched_getaffinity(0, sizeof(*set), set))
+		return -errno;
+	return CPU_COUNT(set);
+}
+
 int upcall_nr_workers(void)
 {
-	return get_nprocs();
+	cpu_set_t set;
+
+	return worker_cpus(&set);
 }
 
 int upcall_worker_id(void)
@@ -535,11 +547,14 @@ int upcall_init(size_t batch_sz, size_t buf_sz,
 		void (*setup_fn)(int worker_id, int nr_workers),
 		void (*loop_fn)(void))
 {
-	int nr = get_nprocs();
+	cpu_set_t allowed, cpuset;
+	int nr = worker_cpus(&allowed);
 	pthread_attr_t attr;
-	cpu_set_t cpuset;
 	pthread_t tid;
 	int ret;
+
+	if (nr < 0)
+		return nr;
 
 	g_upfd = upcall_create(batch_sz, 0);
 	if (g_upfd < 0)
@@ -588,9 +603,12 @@ int upcall_init(size_t batch_sz, size_t buf_sz,
 		return -ret;
 	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
 
-	for (int i = 0; i < nr; i++) {
+	/* Worker i goes on the i-th allowed CPU. */
+	for (int cpu = 0, i = 0; i < nr; cpu++) {
+		if (!CPU_ISSET(cpu, &allowed))
+			continue;
 		CPU_ZERO(&cpuset);
-		CPU_SET(i, &cpuset);
+		CPU_SET(cpu, &cpuset);
 		ret = pthread_attr_setaffinity_np(&attr, sizeof(cpuset), &cpuset);
 		if (ret) {
 			pthread_attr_destroy(&attr);
@@ -602,6 +620,7 @@ int upcall_init(size_t batch_sz, size_t buf_sz,
 			pthread_attr_destroy(&attr);
 			return -ret;
 		}
+		i++;
 	}
 	pthread_attr_destroy(&attr);
 
