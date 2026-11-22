@@ -90,7 +90,7 @@ else
 UPCALL_LIB =
 endif
 
-$(abs_top_builddir)/libupcall/libupcall.a:
+$(abs_top_builddir)/libupcall/libupcall.a: $(abs_top_srcdir)/libupcall/upcall.c $(abs_top_srcdir)/libupcall/upcall.h
 	cd $(abs_top_builddir)/libupcall && $(MAKE)
 
 $(PROGRAM)/stamp-initrd: $(UPCALL_LIB)
