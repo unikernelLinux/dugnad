@@ -77,6 +77,7 @@ static void my_write(struct kairos_event *arg)
 
 	if (arg->result < 0) {
 		printf("Error on write %d\n", arg->result);
+		on_close(conn);
 		return;
 	}
 
@@ -107,8 +108,23 @@ void my_read(struct kairos_event *arg)
 
 	conn->event_count++;
 
+	if (arg->result == -ENOMEM) {
+		/* Pool ran dry: replenish it and retry. */
+		size_t sz = kairos_buf_sz();
+		void *nbuf = malloc(sz);
+
+		if (!nbuf) {
+			perror("Malloc on read");
+			exit(1);
+		}
+		return_buffer(nbuf, sz);
+		add_read(conn->fd, my_read);
+		return;
+	}
+
 	if (arg->result < 0) {
 		printf("Error on read %d\n", arg->result);
+		on_close(conn);
 		return;
 	}
 
@@ -204,7 +220,7 @@ void on_close(void *arg)
 	if (closed_fd >= 0) {
 		conns[closed_fd] = NULL;
 		conn->state = CLOSING;
-		close(closed_fd);
+		add_close(closed_fd);
 
 		pthread_mutex_destroy(&conn->lock);
 
