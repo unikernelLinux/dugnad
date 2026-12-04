@@ -1,4 +1,4 @@
-# Upcalls
+# Kairos
 # Copyright (C) 2025 Boston University,
 # Eric B. Munson
 #
@@ -20,8 +20,8 @@ CLEANFILES = *~ *.o stamp-initrd data.tar.gz
 
 CONFIG_FLAGS = --disable-extstore
 
-if ENABLE_LIBUPCALL
-CONFIG_FLAGS += --with-libupcall=../../libupcall
+if ENABLE_LIBKAIROS
+CONFIG_FLAGS += --with-libkairos=../../libkairos
 endif
 
 data.tar.gz:

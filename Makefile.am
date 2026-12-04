@@ -1,4 +1,4 @@
-# Upcalls
+# Kairos
 # Copyright (C) 2025 Boston University,
 # Eric B. Munson
 #
@@ -24,23 +24,23 @@ EXTRA_DIST = \
 CLEANFILES = \
 	*~ *.o *.a \
 	stamp-h1 \
-	upcall-initrd.cpio.gz \
+	kairos-initrd.cpio.gz \
 	linux/.config \
 	vmlinuz
 
 clean-local:
 	-cd linux && $(MAKE) clean
 	-cd $(PROGRAM) && $(MAKE) clean
-	-rm upcall-initrd.cpio.gz
+	-rm kairos-initrd.cpio.gz
 	-cd initrd && $(MAKE) clean
 	-find -name config.cache -delete
 
 init-clean:
-	-rm upcall-initrd.cpio.gz
+	-rm kairos-initrd.cpio.gz
 	-cd initrd && $(MAKE) clean
 
 app-clean: init-clean
-	-cd libupcall && $(MAKE) clean
+	-cd libkairos && $(MAKE) clean
 	-cd $(PROGRAM) && $(MAKE) clean
 
 kern-clean: init-clean
@@ -49,7 +49,7 @@ kern-clean: init-clean
 
 min-clean: app-clean kern-clean init-clean
 
-DIST_SUBDIRS = event-tester libupcall
+DIST_SUBDIRS = event-tester libkairos
 
 #----------------------------------------------------------------------
 # Build Linux kernel
@@ -59,7 +59,7 @@ noinst_DATA = vmlinuz
 stamp-linux-dir:
 	rm -f $@
 	if ! test -d linux; then \
-		git clone -b upcalls https://github.com/unikernelLinux/linux.git; \
+		git clone -b kairos https://github.com/unikernelLinux/linux.git; \
 	fi
 	touch $@
 
@@ -84,21 +84,21 @@ linux/.config: stamp-linux-dir savedconfig
 #----------------------------------------------------------------------
 # Compile the program.
 
-if ENABLE_LIBUPCALL
-UPCALL_LIB = $(abs_top_builddir)/libupcall/libupcall.a
+if ENABLE_LIBKAIROS
+KAIROS_LIB = $(abs_top_builddir)/libkairos/libkairos.a
 else
-UPCALL_LIB =
+KAIROS_LIB =
 endif
 
-$(abs_top_builddir)/libupcall/libupcall.a: $(abs_top_srcdir)/libupcall/upcall.c $(abs_top_srcdir)/libupcall/upcall.h
-	cd $(abs_top_builddir)/libupcall && $(MAKE)
+$(abs_top_builddir)/libkairos/libkairos.a: $(abs_top_srcdir)/libkairos/kairos.c $(abs_top_srcdir)/libkairos/kairos.h
+	cd $(abs_top_builddir)/libkairos && $(MAKE)
 
-$(PROGRAM)/stamp-initrd: $(UPCALL_LIB)
+$(PROGRAM)/stamp-initrd: $(KAIROS_LIB)
 	$(MAKE) -C $(PROGRAM) stamp-initrd
 
 #----------------------------------------------------------------------
 # Per-program configuration and data files (if required).
-$(PROGRAM)/data.tar.gz: $(UPCALL_LIB)
+$(PROGRAM)/data.tar.gz: $(KAIROS_LIB)
 	rm -f $@
 	cd $(PROGRAM) && $(MAKE) all
 	if ! test -f $@; then tar zcf $@ --no-recursion . ; fi
@@ -106,9 +106,9 @@ $(PROGRAM)/data.tar.gz: $(UPCALL_LIB)
 #----------------------------------------------------------------------
 # Build the initramfs
 
-noinst_DATA += upcall-initrd.cpio.gz
+noinst_DATA += kairos-initrd.cpio.gz
 
-upcall-initrd.cpio.gz: $(PROGRAM)/stamp-initrd $(PROGRAM)/data.tar.gz vmlinuz initrd/perf
+kairos-initrd.cpio.gz: $(PROGRAM)/stamp-initrd $(PROGRAM)/data.tar.gz vmlinuz initrd/perf
 	cp $(PROGRAM)/data.tar.gz initrd/
 	$(MAKE) -C $(srcdir)/initrd $@
 	cp initrd/$@ $@
@@ -117,12 +117,12 @@ upcall-initrd.cpio.gz: $(PROGRAM)/stamp-initrd $(PROGRAM)/data.tar.gz vmlinuz in
 # Boot the under qemu.
 
 # Non-privileged:
-boot: vmlinuz upcall-initrd.cpio.gz
+boot: vmlinuz kairos-initrd.cpio.gz
 	./run_qemu.sh $^
 
 # Privileged (probably required if the kernel is expecting incoming
 # network connections).
-boot-priv: vmlinuz upcall-initrd.cpio.gz
+boot-priv: vmlinuz kairos-initrd.cpio.gz
 	sudo ./run_net_qemu.sh $^ 2
 
 #----------------------------------------------------------------------

@@ -121,7 +121,7 @@ mkdir -p /var/lib/dhcp
 
 sleep 5
 
-echo "UPCALL BOOTED"
+echo "KAIROS BOOTED"
 
 /bin/bash
 

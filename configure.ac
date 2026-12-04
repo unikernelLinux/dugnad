@@ -1,4 +1,4 @@
-# Upcall experiments
+# Kairos experiments
 # Copyright (C) 2025 Boston University,
 # Eric B. Munson
 #
@@ -15,7 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-AC_INIT([UPCALLS], 1.0.0)
+AC_INIT([KAIROS], 1.0.0)
 
 dnl This must be used very early else you will get
 dnl "warning: AC_RUN_IFELSE was called before AC_USE_SYSTEM_EXTENSIONS"
@@ -51,14 +51,14 @@ AC_MSG_RESULT([$PROGRAM])
 AC_SUBST([PROGRAM])
 
 
-AC_MSG_CHECKING([if we should enable and use libupcall])
-AC_ARG_ENABLE([libupcall],
-    [AS_HELP_STRING([--enable-libupcall],
-	[enable libupcall @<:@default=no@:>@])],
-	[ENABLE_LIBUPCALL="$enableval"],
-	[ENABLE_LIBUPCALL="no"])
-AM_CONDITIONAL([ENABLE_LIBUPCALL], [test "x$ENABLE_LIBUPCALL" = "xyes"])
-AC_MSG_RESULT([$ENABLE_LIBUPCALL])
+AC_MSG_CHECKING([if we should enable and use libkairos])
+AC_ARG_ENABLE([libkairos],
+    [AS_HELP_STRING([--enable-libkairos],
+	[enable libkairos @<:@default=no@:>@])],
+	[ENABLE_LIBKAIROS="$enableval"],
+	[ENABLE_LIBKAIROS="no"])
+AM_CONDITIONAL([ENABLE_LIBKAIROS], [test "x$ENABLE_LIBKAIROS" = "xyes"])
+AC_MSG_RESULT([$ENABLE_LIBKAIROS])
 
 dnl Use the selected event system for tcp_echo
 AC_MSG_CHECKING([event system])
@@ -76,7 +76,7 @@ dnl Produce output files.
 AC_CONFIG_HEADERS([config.h])
 AC_CONFIG_FILES([Makefile \
 		 initrd/Makefile \
-		 libupcall/Makefile \
+		 libkairos/Makefile \
 		 iperf/Makefile \
 		 memcached/Makefile \
 		 scheduler_latency/Makefile \

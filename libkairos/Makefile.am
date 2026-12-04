@@ -23,10 +23,10 @@ CLEANFILES = \
 
 AM_CFLAGS   = $(TARGET_CFLAGS) -ggdb -static
 
-noinst_DATA = libupcall.a
+noinst_DATA = libkairos.a
 
-libupcall.a: upcall.o
-	ar cr libupcall.a upcall.o
+libkairos.a: kairos.o
+	ar cr libkairos.a kairos.o
 
 .c.o:
 	$(CC) $(CFLAGS) $(AM_CFLAGS) -c $< -o $@

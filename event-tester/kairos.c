@@ -1,5 +1,5 @@
 /*
- * This is the upcall implementation of the tcp_echo server.
+ * This is the kairos implementation of the tcp_echo server.
  */
 
 #define _GNU_SOURCE
@@ -19,7 +19,7 @@
 #include <netinet/in.h>
 
 #include "tcp_echo.h"
-#include "../libupcall/upcall.h"
+#include "../libkairos/kairos.h"
 
 extern __thread struct worker_thread *me;
 extern __thread struct buffer_cache *msg_cache;
@@ -32,9 +32,9 @@ extern struct addrinfo *res;
 
 struct connection *new_conn(int fd);
 
-void my_read(struct up_event *arg);
+void my_read(struct kairos_event *arg);
 
-void my_accept(struct up_event *arg)
+void my_accept(struct kairos_event *arg)
 {
 	int incoming = arg->result;
 	struct connection *new;
@@ -66,7 +66,7 @@ out:
 	add_accept(arg->fd, my_accept);
 }
 
-static void my_write(struct up_event *arg)
+static void my_write(struct kairos_event *arg)
 {
 	struct connection *conn = conns[arg->fd];
 
@@ -92,7 +92,7 @@ static void my_write(struct up_event *arg)
 	add_read(conn->fd, my_read);
 }
 
-void my_read(struct up_event *arg)
+void my_read(struct kairos_event *arg)
 {
 	struct connection *conn = conns[arg->fd];
 	uint8_t *buf = (uint8_t *)arg->buf;
@@ -127,11 +127,11 @@ void my_read(struct up_event *arg)
 }
 
 /*
- * Per-worker setup callback: called by libupcall from each worker thread
+ * Per-worker setup callback: called by libkairos from each worker thread
  * after pool initialisation.  Registers the worker's listen socket so
- * it is ready before upcall_workers_go() opens the event loop.
+ * it is ready before kairos_workers_go() opens the event loop.
  */
-static void upcall_echo_setup(int worker_id, int nr_workers)
+static void kairos_echo_setup(int worker_id, int nr_workers)
 {
 	int i = 1;
 
@@ -216,13 +216,13 @@ void on_close(void *arg)
 
 void init_threads(uint64_t ignored)
 {
-	if (upcall_init(BUF_COUNT, msg_size, upcall_echo_setup, NULL)) {
-		fprintf(stderr, "upcall_init failed\n");
+	if (kairos_init(BUF_COUNT, msg_size, kairos_echo_setup, NULL)) {
+		fprintf(stderr, "kairos_init failed\n");
 		exit(1);
 	}
 }
 
 void workers_go(void)
 {
-	upcall_workers_go();
+	kairos_workers_go();
 }
