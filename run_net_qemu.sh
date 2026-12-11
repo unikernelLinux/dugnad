@@ -7,7 +7,7 @@ DEBUG=
 if [ -n "${5}" ] ; then
 	DEBUG="-s -S"
 fi
-TAPDEV=${6:-tapkairos}
+TAPDEV=${6:-tapdugnad}
 
 MQ=
 QUEUES=

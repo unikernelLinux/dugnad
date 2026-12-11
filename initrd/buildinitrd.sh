@@ -162,7 +162,7 @@ cp -R firmware/* ${WDIR}/lib/firmware
 
 rm -f $unsorted
 
-pushd ${WDIR} && find . | cpio -o -H newc | gzip > ../kairos-initrd.cpio.gz && popd
+pushd ${WDIR} && find . | cpio -o -H newc | gzip > ../dugnad-initrd.cpio.gz && popd
 
 rm -rf ${WDIR}
 

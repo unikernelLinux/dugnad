@@ -1,4 +1,4 @@
-# Kairos
+# Dugnad
 # Copyright (C) 2025 Boston University,
 # Eric B. Munson
 #

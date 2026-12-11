@@ -120,7 +120,7 @@ void on_read(void *arg)
 			if (ret == 0) {
 				// Note that this is required because epoll adds EPOLLHUP to any event subscription
 				// so we might be woken up and try to read because of a hang up event. This function
-				// call is a noop for kairos. Epoll should return a true value if the connection was
+				// call is a noop for dugnad. Epoll should return a true value if the connection was
 				// freed (meaning the unlock at the end of the function will produce undefined behavior.
 				if (close_from_io(conn))
 					return;

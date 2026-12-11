@@ -24,7 +24,7 @@ configure~
 #Build artifacts
 stamp-linux-dir
 vmlinuz
-kairos-initrd
+dugnad-initrd
 initrd/lib/
 tcp_echo
 tcp_client

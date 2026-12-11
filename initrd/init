@@ -121,7 +121,7 @@ mkdir -p /var/lib/dhcp
 
 sleep 5
 
-echo "KAIROS BOOTED"
+echo "DUGNAD BOOTED"
 
 /bin/bash
 

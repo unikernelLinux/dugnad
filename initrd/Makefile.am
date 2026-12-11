@@ -16,8 +16,8 @@
 # License along with this library; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
 
-CLEANFILES=kairos-initrd.cpio.gz data.tar.gz perf app/* kairos-initrd
+CLEANFILES=dugnad-initrd.cpio.gz data.tar.gz perf app/* dugnad-initrd
 EXTRABIN=""
 
-kairos-initrd.cpio.gz:
+dugnad-initrd.cpio.gz:
 	./create-initrd.sh $(EXTRABIN)

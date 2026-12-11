@@ -1,5 +1,5 @@
 /**
- * Kairos support library
+ * Dugnad support library
  * Copyright (C) 2024 Eric B Munson
  *
  * This program is free software; you can redistribute it and/or
@@ -33,53 +33,53 @@
 #include <errno.h>
 #include <time.h>
 
-#include "kairos.h"
+#include "dugnad.h"
 
-#ifndef SYS_kairos_create
-#define SYS_kairos_create 468
+#ifndef SYS_dugnad_create
+#define SYS_dugnad_create 468
 #endif
 
-#ifndef SYS_kairos_submit
-#define SYS_kairos_submit 469
+#ifndef SYS_dugnad_submit
+#define SYS_dugnad_submit 469
 #endif
 
 #define EVTS 4
 
-static int kairos_create(size_t batch_sz, int flags)
+static int dugnad_create(size_t batch_sz, int flags)
 {
-	return syscall(SYS_kairos_create, batch_sz, flags);
+	return syscall(SYS_dugnad_create, batch_sz, flags);
 }
 
-static int kairos_submit(int upfd, int in_cnt, struct kairos_event *in,
-		int out_cnt, struct kairos_event *out)
+static int dugnad_submit(int upfd, int in_cnt, struct dugnad_event *in,
+		int out_cnt, struct dugnad_event *out)
 {
-	return syscall(SYS_kairos_submit, upfd, in_cnt, in, out_cnt, out);
+	return syscall(SYS_dugnad_submit, upfd, in_cnt, in, out_cnt, out);
 }
 
-static __thread struct kairos_event *work;
+static __thread struct dugnad_event *work;
 static __thread int work_cnt;
 static __thread int work_max;
-static __thread struct kairos_event *receive;
+static __thread struct dugnad_event *receive;
 static __thread int recv_cnt;
 static __thread struct iovec *buffers;
 static __thread int buf_cnt;
 static __thread int buf_max;
 
-/* Completion-batch-size histogram, opt-in via $KAIROS_BATCH_STATS. Each
+/* Completion-batch-size histogram, opt-in via $DUGNAD_BATCH_STATS. Each
  * worker writes only its own cacheline-padded slot (no locks, no false
  * sharing); a monitor thread snapshots all slots periodically and writes
  * per-interval deltas to the named CSV. NULL g_batch_stats means disabled,
  * and the hot path skips it entirely. */
-#define KAIROS_CACHELINE 64
-#define KAIROS_BATCH_INTERVAL_MS 100	/* default; override via env */
-#define KAIROS_TIME_BUCKETS 40		/* log2(ns) userspace-processing buckets */
+#define DUGNAD_CACHELINE 64
+#define DUGNAD_BATCH_INTERVAL_MS 100	/* default; override via env */
+#define DUGNAD_TIME_BUCKETS 40		/* log2(ns) userspace-processing buckets */
 
 static uint64_t   *g_batch_stats;	/* nr_workers padded slots; NULL = off */
 static size_t      g_batch_stride;	/* per-worker stride, in uint64 units */
 static size_t      g_batch_hist_len;	/* histogram buckets = batch_size + 1 */
-static size_t      g_time_hist_len;	/* log2(ns) buckets = KAIROS_TIME_BUCKETS */
+static size_t      g_time_hist_len;	/* log2(ns) buckets = DUGNAD_TIME_BUCKETS */
 static const char *g_batch_path;	/* CSV output path (from env) */
-static const char *g_ctl_path;		/* control file (KAIROS_BATCH_CTL); reset/dump */
+static const char *g_ctl_path;		/* control file (DUGNAD_BATCH_CTL); reset/dump */
 
 static __thread uint64_t *my_batch_slot;	/* this worker's slot, or NULL */
 
@@ -88,7 +88,7 @@ static __thread int g_worker_id_tls = -1;
 static void expand_queue(void)
 {
 	work_max += EVTS;
-	work = realloc(work, work_max * sizeof(struct kairos_event));
+	work = realloc(work, work_max * sizeof(struct dugnad_event));
 	if (!work) {
 		perror("OOM");
 		exit(1);
@@ -100,8 +100,8 @@ static void add_buffers(struct iovec *bufs, size_t cnt)
 	if (work_cnt == work_max)
 		expand_queue();
 
-	memset(&work[work_cnt], 0, sizeof(struct kairos_event));
-	work[work_cnt].type = KAIROS_VEC;
+	memset(&work[work_cnt], 0, sizeof(struct dugnad_event));
+	work[work_cnt].type = DUGNAD_VEC;
 	work[work_cnt].buf  = (void *)bufs;
 	work[work_cnt].len  = cnt;
 	work_cnt++;
@@ -122,19 +122,19 @@ void return_buffer(void *buf, size_t len)
 	buf_cnt++;
 }
 
-static void kairos_worker_setup(int upfd, size_t batch_sz, size_t buf_sz)
+static void dugnad_worker_setup(int upfd, size_t batch_sz, size_t buf_sz)
 {
 	work_max  = batch_sz;
 	recv_cnt  = batch_sz;	/* match completions to pool size */
 	work_cnt  = 0;
 
-	work = calloc(work_max, sizeof(struct kairos_event));
+	work = calloc(work_max, sizeof(struct dugnad_event));
 	if (!work) {
 		perror("OOM");
 		exit(1);
 	}
 
-	receive = calloc(recv_cnt, sizeof(struct kairos_event));
+	receive = calloc(recv_cnt, sizeof(struct dugnad_event));
 	if (!receive) {
 		perror("OOM");
 		exit(1);
@@ -157,7 +157,7 @@ static void kairos_worker_setup(int upfd, size_t batch_sz, size_t buf_sz)
 
 	/* buf_cnt stays at bufs here; reset to 0 so run_event_loop's
 	 * "if (buf_cnt > 0) add_buffers(...)" doesn't submit a second
-	 * KAIROS_VEC pointing at the same pool, which would duplicate every
+	 * DUGNAD_VEC pointing at the same pool, which would duplicate every
 	 * buffer pointer and cause silent data corruption. */
 	buf_cnt = 0;
 	add_buffers(buffers, buf_max);
@@ -169,40 +169,40 @@ static void kairos_worker_setup(int upfd, size_t batch_sz, size_t buf_sz)
 				(size_t)g_worker_id_tls * g_batch_stride;
 }
 
-void add_read(int fd, void (*work_fn)(struct kairos_event *evt))
+void add_read(int fd, void (*work_fn)(struct dugnad_event *evt))
 {
 	if (work_cnt == work_max)
 		expand_queue();
 
-	memset(&work[work_cnt], 0, sizeof(struct kairos_event));
+	memset(&work[work_cnt], 0, sizeof(struct dugnad_event));
 	work[work_cnt].fd      = fd;
-	work[work_cnt].type    = KAIROS_READ;
+	work[work_cnt].type    = DUGNAD_READ;
 	work[work_cnt].work_fn = work_fn;
 	work_cnt++;
 }
 
 void add_write(int fd, void *buf, size_t len,
-	       void (*work_fn)(struct kairos_event *evt))
+	       void (*work_fn)(struct dugnad_event *evt))
 {
 	if (work_cnt == work_max)
 		expand_queue();
 
-	memset(&work[work_cnt], 0, sizeof(struct kairos_event));
+	memset(&work[work_cnt], 0, sizeof(struct dugnad_event));
 	work[work_cnt].fd      = fd;
 	work[work_cnt].buf     = buf;
 	work[work_cnt].len     = len;
-	work[work_cnt].type    = KAIROS_WRITE;
+	work[work_cnt].type    = DUGNAD_WRITE;
 	work[work_cnt].work_fn = work_fn;
 	work_cnt++;
 }
 
-void add_accept(int fd, void (*work_fn)(struct kairos_event *evt))
+void add_accept(int fd, void (*work_fn)(struct dugnad_event *evt))
 {
 	if (work_cnt == work_max)
 		expand_queue();
 
 	work[work_cnt].fd      = fd;
-	work[work_cnt].type    = KAIROS_ACCEPT;
+	work[work_cnt].type    = DUGNAD_ACCEPT;
 	work[work_cnt].work_fn = work_fn;
 	work_cnt++;
 }
@@ -213,7 +213,7 @@ void add_close(int fd)
 		expand_queue();
 
 	work[work_cnt].fd 	   = fd;
-	work[work_cnt].type    = KAIROS_CLOSE;
+	work[work_cnt].type    = DUGNAD_CLOSE;
 	work[work_cnt].work_fn = NULL;
 	work_cnt++;
 }
@@ -226,9 +226,9 @@ static uint64_t now_ns(void)
 	return (uint64_t)ts.tv_sec * 1000000000ull + ts.tv_nsec;
 }
 
-static void (*g_batch_fn)(struct kairos_event *evts, int n);
+static void (*g_batch_fn)(struct dugnad_event *evts, int n);
 
-void kairos_set_batch_fn(void (*batch_fn)(struct kairos_event *evts, int n))
+void dugnad_set_batch_fn(void (*batch_fn)(struct dugnad_event *evts, int n))
 {
 	g_batch_fn = batch_fn;
 }
@@ -247,7 +247,7 @@ static void run_event_loop(int upfd, int continuous)
 			add_buffers(buffers, buf_cnt);
 
 		/* utime = previous submit's return -> now (userspace processing
-		 * of the last batch); ktime = now -> kairos_submit's return
+		 * of the last batch); ktime = now -> dugnad_submit's return
 		 * (time inside the syscall). */
 		uint64_t t0 = my_batch_slot ? now_ns() : 0;
 
@@ -260,9 +260,9 @@ static void run_event_loop(int upfd, int continuous)
 			my_batch_slot[1 + g_batch_hist_len + tb]++;
 		}
 
-		ret = kairos_submit(upfd, work_cnt, work, recv_cnt, receive);
+		ret = dugnad_submit(upfd, work_cnt, work, recv_cnt, receive);
 		if (ret < 0) {
-			perror("kairos_submit failed");
+			perror("dugnad_submit failed");
 			exit(1);
 		}
 
@@ -291,7 +291,7 @@ static void run_event_loop(int upfd, int continuous)
 			for (int i = 0; i < ret; i++) {
 				/* The kernel now reports a failed arm/close as an event
 				 * with result < 0 instead of aborting the whole submit. A
-				 * failed KAIROS_CLOSE (and any other work_fn-less input) comes
+				 * failed DUGNAD_CLOSE (and any other work_fn-less input) comes
 				 * back with work_fn == NULL, so never dispatch blindly. A
 				 * handler that is present must itself check evt->result
 				 * (< 0 == failure); the read/write/accept handlers already
@@ -300,7 +300,7 @@ static void run_event_loop(int upfd, int continuous)
 					receive[i].work_fn(&receive[i]);
 			}
 		}
-		memset(receive, 0, recv_cnt * sizeof(struct kairos_event));
+		memset(receive, 0, recv_cnt * sizeof(struct dugnad_event));
 	} while (continuous);
 }
 
@@ -316,11 +316,11 @@ static pthread_mutex_t g_init_lock  = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t  g_init_cond  = PTHREAD_COND_INITIALIZER;
 static int             g_init_count = 0;
 
-/* go barrier: workers wait for kairos_workers_go() */
+/* go barrier: workers wait for dugnad_workers_go() */
 static bool           g_go      = false;
 static pthread_cond_t g_go_cond = PTHREAD_COND_INITIALIZER;
 
-size_t kairos_buf_sz(void)
+size_t dugnad_buf_sz(void)
 {
 	return g_buf_sz;
 }
@@ -336,25 +336,25 @@ static int worker_cpus(cpu_set_t *set)
 	return CPU_COUNT(set);
 }
 
-int kairos_nr_workers(void)
+int dugnad_nr_workers(void)
 {
 	cpu_set_t set;
 
 	return worker_cpus(&set);
 }
 
-int kairos_worker_id(void)
+int dugnad_worker_id(void)
 {
 	return g_worker_id_tls;
 }
 
-static void *kairos_worker_fn(void *arg)
+static void *dugnad_worker_fn(void *arg)
 {
 	int id = (intptr_t)arg;
 
 	g_worker_id_tls = id;
 
-	kairos_worker_setup(g_upfd, g_bufs, g_buf_sz);
+	dugnad_worker_setup(g_upfd, g_bufs, g_buf_sz);
 
 	if (g_setup_fn)
 		g_setup_fn(id, g_nr_workers);
@@ -376,7 +376,7 @@ static void *kairos_worker_fn(void *arg)
 }
 
 /*
- * Poll $KAIROS_BATCH_CTL for a one-line command, so a QPS sweep can bracket
+ * Poll $DUGNAD_BATCH_CTL for a one-line command, so a QPS sweep can bracket
  * each level without restarting the process:
  *   reset <tag>   zero all counters (tag varies so repeated resets each
  *                 register as a change)
@@ -453,14 +453,14 @@ static void batch_ctl_poll(uint64_t *prev, size_t n)
 
 /*
  * Snapshot every worker's batch histogram once per interval and append the
- * per-interval deltas to $KAIROS_BATCH_STATS as CSV.  Runs unpinned and mostly
+ * per-interval deltas to $DUGNAD_BATCH_STATS as CSV.  Runs unpinned and mostly
  * asleep; reads are plain aligned 64-bit loads of monotonically-incremented
  * counters, so a torn read is impossible on x86-64 and deltas stay coherent.
  */
 static void *batch_monitor_fn(void *arg)
 {
-	long interval_ms = KAIROS_BATCH_INTERVAL_MS;
-	const char *iv = getenv("KAIROS_BATCH_INTERVAL_MS");
+	long interval_ms = DUGNAD_BATCH_INTERVAL_MS;
+	const char *iv = getenv("DUGNAD_BATCH_INTERVAL_MS");
 	size_t n = (size_t)g_nr_workers;
 	struct timespec start;
 	uint64_t *prev;
@@ -475,7 +475,7 @@ static void *batch_monitor_fn(void *arg)
 
 	f = fopen(g_batch_path, "w");
 	if (!f) {
-		perror("KAIROS_BATCH_STATS: fopen");
+		perror("DUGNAD_BATCH_STATS: fopen");
 		return NULL;
 	}
 	prev = calloc(n * g_batch_stride, sizeof(uint64_t));
@@ -492,7 +492,7 @@ static void *batch_monitor_fn(void *arg)
 	 * histograms, so percentiles/CDFs compute the same way. */
 	for (size_t b = 0; b < g_time_hist_len; b++)
 		fprintf(f, ",t%zu", b);
-	/* k<b>: same log2(ns) bucketing for time spent inside kairos_submit. */
+	/* k<b>: same log2(ns) bucketing for time spent inside dugnad_submit. */
 	for (size_t b = 0; b < g_time_hist_len; b++)
 		fprintf(f, ",k%zu", b);
 	fprintf(f, "\n");
@@ -543,7 +543,7 @@ static void *batch_monitor_fn(void *arg)
 	return NULL;
 }
 
-int kairos_init(size_t batch_sz, size_t buf_sz,
+int dugnad_init(size_t batch_sz, size_t buf_sz,
 		void (*setup_fn)(int worker_id, int nr_workers),
 		void (*loop_fn)(void))
 {
@@ -556,7 +556,7 @@ int kairos_init(size_t batch_sz, size_t buf_sz,
 	if (nr < 0)
 		return nr;
 
-	g_upfd = kairos_create(batch_sz, 0);
+	g_upfd = dugnad_create(batch_sz, 0);
 	if (g_upfd < 0)
 		return -errno;
 
@@ -569,21 +569,21 @@ int kairos_init(size_t batch_sz, size_t buf_sz,
 	/*
 	 * Opt-in completion-batch histogram.  Allocate the padded per-worker
 	 * slots (and start the monitor) before spawning workers, so each worker
-	 * finds a valid slot in kairos_worker_setup().  Off entirely when
-	 * $KAIROS_BATCH_STATS is unset.
+	 * finds a valid slot in dugnad_worker_setup().  Off entirely when
+	 * $DUGNAD_BATCH_STATS is unset.
 	 */
-	g_batch_path = getenv("KAIROS_BATCH_STATS");
-	g_ctl_path = getenv("KAIROS_BATCH_CTL");	/* polled by the monitor */
+	g_batch_path = getenv("DUGNAD_BATCH_STATS");
+	g_ctl_path = getenv("DUGNAD_BATCH_CTL");	/* polled by the monitor */
 	if (g_batch_path) {
-		const size_t per_line = KAIROS_CACHELINE / sizeof(uint64_t);
+		const size_t per_line = DUGNAD_CACHELINE / sizeof(uint64_t);
 
 		g_batch_hist_len = batch_sz + 1;
-		g_time_hist_len = KAIROS_TIME_BUCKETS;
+		g_time_hist_len = DUGNAD_TIME_BUCKETS;
 		/* [submits] + batch-size hist[0..batch_sz] + utime log2(ns) hist
 		 * + ktime log2(ns) hist, rounded up to a cacheline. */
 		g_batch_stride = ((1 + g_batch_hist_len + 2 * g_time_hist_len) +
 				  (per_line - 1)) & ~(per_line - 1);
-		g_batch_stats = aligned_alloc(KAIROS_CACHELINE,
+		g_batch_stats = aligned_alloc(DUGNAD_CACHELINE,
 				(size_t)nr * g_batch_stride * sizeof(uint64_t));
 		if (g_batch_stats) {
 			pthread_t mon;
@@ -593,7 +593,7 @@ int kairos_init(size_t batch_sz, size_t buf_sz,
 			if (pthread_create(&mon, NULL, batch_monitor_fn, NULL) == 0)
 				pthread_detach(mon);
 		} else {
-			perror("KAIROS_BATCH_STATS: aligned_alloc");
+			perror("DUGNAD_BATCH_STATS: aligned_alloc");
 			g_batch_path = NULL;
 		}
 	}
@@ -614,7 +614,7 @@ int kairos_init(size_t batch_sz, size_t buf_sz,
 			pthread_attr_destroy(&attr);
 			return -ret;
 		}
-		ret = pthread_create(&tid, &attr, kairos_worker_fn,
+		ret = pthread_create(&tid, &attr, dugnad_worker_fn,
 				     (void *)(intptr_t)i);
 		if (ret) {
 			pthread_attr_destroy(&attr);
@@ -633,7 +633,7 @@ int kairos_init(size_t batch_sz, size_t buf_sz,
 	return 0;
 }
 
-void kairos_workers_go(void)
+void dugnad_workers_go(void)
 {
 	pthread_mutex_lock(&g_init_lock);
 	g_go = true;

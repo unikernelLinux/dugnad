@@ -1,4 +1,4 @@
-# Kairos
+# Dugnad
 # Copyright (C) 2025 Boston University,
 # Eric B. Munson
 #
@@ -20,8 +20,8 @@ CLEANFILES = *~ *.o stamp-initrd data.tar.gz
 
 CONFIG_FLAGS = --disable-extstore
 
-if ENABLE_LIBKAIROS
-CONFIG_FLAGS += --with-libkairos=../../libkairos
+if ENABLE_LIBDUGNAD
+CONFIG_FLAGS += --with-libdugnad=../../libdugnad
 endif
 
 data.tar.gz:

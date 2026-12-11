@@ -23,10 +23,10 @@ CLEANFILES = \
 
 AM_CFLAGS   = $(TARGET_CFLAGS) -ggdb -static
 
-noinst_DATA = libkairos.a
+noinst_DATA = libdugnad.a
 
-libkairos.a: kairos.o
-	ar cr libkairos.a kairos.o
+libdugnad.a: dugnad.o
+	ar cr libdugnad.a dugnad.o
 
 .c.o:
 	$(CC) $(CFLAGS) $(AM_CFLAGS) -c $< -o $@

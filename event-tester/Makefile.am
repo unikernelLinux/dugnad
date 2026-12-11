@@ -1,4 +1,4 @@
-# Kairos
+# Dugnad
 # Copyright (C) 2025 Boston University,
 # Eric B. Munson
 #
@@ -20,16 +20,16 @@ CLEANFILES = *~ *.o *.a tcp_client tcp_echo data.tar.gz stamp-initrd
 
 noinst_DATA = 
 
-if ENABLE_LIBKAIROS
-KAIROS_LIB = $(abs_top_builddir)/libkairos/libkairos.a
+if ENABLE_LIBDUGNAD
+DUGNAD_LIB = $(abs_top_builddir)/libdugnad/libdugnad.a
 else
-KAIROS_LIB =
+DUGNAD_LIB =
 endif
 
 AM_CFLAGS = -O2 -ggdb -Wall -Werror
 
-if ENABLE_LIBKAIROS
-AM_CFLAGS += -DENABLE_LIBKAIROS
+if ENABLE_LIBDUGNAD
+AM_CFLAGS += -DENABLE_LIBDUGNAD
 endif
 
 EV_SYS = @EVENT_SYSTEM@
@@ -62,8 +62,8 @@ liburing.a: stamp-liburing-dir
 tcp_client: tcp_client.c echo_defs.h tsc_logger.h
 	gcc -o $@ $< -ggdb -Wall -Werror -lpthread
 
-tcp_echo: tcp_echo.c $(EV_SYS).c tsc_logger.h echo_defs.h $(KAIROS_LIB) $(SYS_LIB)
-	gcc $(AM_CFLAGS) -o $@ tcp_echo.c $(EV_SYS).c $(KAIROS_LIB) $(SYS_LIB) -ggdb -Wall -Werror -lpthread
+tcp_echo: tcp_echo.c $(EV_SYS).c tsc_logger.h echo_defs.h $(DUGNAD_LIB) $(SYS_LIB)
+	gcc $(AM_CFLAGS) -o $@ tcp_echo.c $(EV_SYS).c $(DUGNAD_LIB) $(SYS_LIB) -ggdb -Wall -Werror -lpthread
 
 all: tcp_client tcp_echo
 
