@@ -1,2 +1,2 @@
-# Kairos
-The Kairos project, not actually connected to UKL but homed here.
+# Dugnad
+The Dugnad project, not actually connected to UKL but homed here.
