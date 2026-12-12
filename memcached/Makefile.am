@@ -41,7 +41,7 @@ stamp-initrd: memcached/memcached
 stamp-memcached-dir:
 	rm -Rf $@
 	if ! test -d memcached; then \
-		git clone https://github.com/unikernelLinux/memcached.git --branch upcalls; \
+		git clone https://github.com/unikernelLinux/memcached.git --branch dugnad; \
 	fi
 	touch $@
 
