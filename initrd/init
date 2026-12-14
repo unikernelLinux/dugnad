@@ -7,6 +7,7 @@ export PATH=/bin:/sbin:/usr/bin:/usr/sbin:/usr/local/bin
 export ENV="HOME=$HOME LOGNAME=$LOGNAME TERM=$TERM PATH=$PATH"
 
 MAC=""
+IP=""
 ARGS=""
 
 echo "$@"
@@ -15,7 +16,7 @@ ARGS_IN_PROGRESS=0
 for var in $@; do
 	if [[ $ARGS_IN_PROGRESS -eq 1 ]]; then
 		case "$var" in
-			MAC=*|AFFINITY=*)
+			MAC=*|IP=*|AFFINITY=*)
 				ARGS_IN_PROGRESS=0
 				# fall through to normal parsing for the next token
 				;;
@@ -33,6 +34,10 @@ for var in $@; do
 	case $var in
 	MAC=*)
 		MAC="${var#MAC=}"
+		;;
+
+	IP=*)
+		IP="${var#IP=}"
 		;;
 
 	ARGS=*)
@@ -111,8 +116,12 @@ else
 fi
 
 /usr/bin/ip link set $INF up
-mkdir -p /var/lib/dhcp
-/usr/sbin/dhclient -1 -v $INF >> /log 2>&1
+if [ -n "${IP}" ]; then
+	/usr/bin/ip address add $IP dev $INF
+else
+	mkdir -p /var/lib/dhcp
+	/usr/sbin/dhclient -1 -v $INF >> /log 2>&1
+fi
 
 /usr/bin/ip address
 
