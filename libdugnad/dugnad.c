@@ -261,7 +261,10 @@ static void run_event_loop(int upfd, int continuous)
 		}
 
 		ret = dugnad_submit(upfd, work_cnt, work, recv_cnt, receive);
-		if (ret < 0) {
+		/* EINTR comes after the kernel took the work: do not submit it again. */
+		if (ret < 0 && errno == EINTR) {
+			ret = 0;
+		} else if (ret < 0) {
 			perror("dugnad_submit failed");
 			exit(1);
 		}
