@@ -4,6 +4,8 @@ linux/
 # vscode settings
 .vscode/
 
+AGENTS.md
+
 #Autoconf output
 Makefile.in
 Makefile
