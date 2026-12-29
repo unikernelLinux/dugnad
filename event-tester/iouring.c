@@ -331,7 +331,6 @@ static void *worker_func(void *arg)
 				if (conn->cursor + ret == msg_size) {
 					conn->cursor = 0;
 					add_read_request(conn->fd, conn->buffer, msg_size, SOCK_READ);
-					me->conn_count++;
 				} else {
 					conn->cursor += ret;
 					add_write_request(conn->fd, &(conn->buffer[conn->cursor]), msg_size - conn->cursor, SOCK_WRITE, 0);
