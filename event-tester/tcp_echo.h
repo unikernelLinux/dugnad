@@ -90,6 +90,8 @@ int close_from_io(struct connection *conn);
 
 void on_read(void *arg);
 
+void on_write(void *arg);
+
 void setup_perf(int *fds, int *ids, int cpu);
 
 void init_threads(uint64_t nr_cpus);

@@ -9,8 +9,9 @@
 #include <getopt.h>
 #include <sched.h>
 #include <errno.h>
-#include <pthread.h> 
+#include <pthread.h>
 #include <stdbool.h>
+#include <signal.h>
 
 #include <sys/types.h>
 #include <sys/socket.h>
@@ -30,7 +31,7 @@
 #define OPTION(opts, text)	fprintf(stderr, " %-25s  %s\n", opts, text)
 #define CONT(text) 		fprintf(stderr, " %-25s  %s\n", "", text)
 
-static char *err_str[] = {  
+static char *err_str[] = {
         "CONNECTING",
         "WAITING",
         "READING",
@@ -171,7 +172,7 @@ void write_perf_stats(void)
 	uint64_t perf_values[TOTAL_EVENTS] = {0};
 	struct read_format perf_stats;
 	struct worker_thread *t;
-	
+
 	for (size_t i = 0; i < nr_cpus; i++)
 		ioctl(threads[i]->perf_fds[0], PERF_EVENT_IOC_DISABLE, 0);
 
@@ -325,7 +326,7 @@ void on_error(int error_fd, int epoll_fd)
 	evt.events = EPOLLERR | EPOLLHUP;
 	evt.data.fd = out;
 	shutdown(out, SHUT_RD);
-	
+
 	for (int i = 3; i < max_fd; i++) {
 		conn = conns[i];
 		if (!conn)
@@ -522,6 +523,8 @@ int main(int argc, char **argv)
 		perror("error epoll_ctl:");
 		goto out_ret;
 	}
+
+	signal(SIGPIPE, SIG_IGN);
 
 	printf("Setting up connection structures\n");
 

@@ -39,7 +39,7 @@ extern struct addrinfo *res;
 
 void on_event(void);
 
-void on_accept(void *arg)				 
+void on_accept(void *arg)
 {
 	uint64_t in = (uint64_t)arg;
 	int listen_sock;
@@ -137,8 +137,20 @@ void on_read(void *arg)
 		cursor += ret;
 	} while (cursor < msg_size);
 
-	conn->cursor = cursor = 0;
-	conn->state = WRITING;
+	conn->cursor = 0;
+	on_write(conn);
+}
+
+void on_write(void *arg)
+{
+	struct connection *conn = (struct connection *)arg;
+	size_t cursor = conn->cursor;
+	ssize_t ret;
+	struct epoll_event cfg;
+	cfg.data.fd = conn->fd;
+
+	if (conn->fd < 0)
+		return;
 
 	do {
 		if ((ret = write(conn->fd, &(conn->buffer[cursor]), msg_size - cursor)) <= 0) {
@@ -147,17 +159,37 @@ void on_read(void *arg)
 				return;
 			}
 
-			if (errno == EAGAIN || errno == EWOULDBLOCK) {
-				continue;
+			if (errno != EAGAIN && errno != EWOULDBLOCK) {
+				perror("write to client failed");
 			}
-			perror("write to client");
-			continue;
+			break;
 		}
 		cursor += ret;
 	} while (cursor < msg_size);
-	conn->state = READING;
-}
 
+	if (cursor < msg_size) {
+		conn->cursor = cursor;
+		if (conn->state == READING) {
+			cfg.events = EPOLLOUT;
+			conn->state = WRITING;
+			if (epoll_ctl(me->epoll_fd, EPOLL_CTL_MOD, conn->fd, &cfg)) {
+				perror("epoll_ctl read sock:");
+				exit(1);
+			}
+		}
+	} else {
+		conn->cursor = 0;
+
+		if (conn->state == WRITING) {
+			conn->state = READING;
+			cfg.events = EPOLLIN;
+			if (epoll_ctl(me->epoll_fd, EPOLL_CTL_MOD, conn->fd, &cfg)) {
+				perror("epoll_ctl read sock:");
+				exit(1);
+			}
+		}
+	}
+}
 
 static void handle_new_conns(void)
 {
@@ -180,13 +212,13 @@ static void handle_new_conns(void)
 
 		free(newbie);
 
+		conn->state = READING;
 		cfg.data.fd = conn->fd;
 		if (epoll_ctl(me->epoll_fd, EPOLL_CTL_ADD, conn->fd, &cfg)) {
 			perror("epoll_ctl client fd:");
 			exit(1);
 		}
 		pthread_mutex_lock(&me->incoming.lock);
-		conn->state = READING;
 	}
 	pthread_mutex_unlock(&me->incoming.lock);
 }
@@ -229,8 +261,6 @@ static void *worker_func(void *arg)
 		perror("OOM");
 		exit(1);
 	}
-
-	memset(events, 0, sizeof(struct epoll_event) * BACKLOG);
 
 	me->listen_sock = socket(res->ai_family, res->ai_socktype | SOCK_NONBLOCK, res->ai_protocol);
 	if (me->listen_sock < 0) {
@@ -277,7 +307,7 @@ static void *worker_func(void *arg)
 		perror("epoll_ctl listen_sock:");
 		exit(1);
 	}
-	
+
 	setup_perf(me->perf_fds, me->perf_ids, me->index);
 
 	// Notify that setup is done
@@ -292,6 +322,7 @@ static void *worker_func(void *arg)
 	ioctl(me->perf_fds[0], PERF_EVENT_IOC_ENABLE, 0);
 
 	/* Worker Event Loop */
+again:
 	while((ret = epoll_wait(epoll_fd, events, BACKLOG, -1)) > 0) {
 		for (i = 0; i < ret; i++) {
 			if ((events[i].events & EPOLLERR) || (events[i].events & EPOLLHUP)) {
@@ -302,6 +333,7 @@ static void *worker_func(void *arg)
 					exit(1);
 				}
 				on_close((void *)conns[events[i].data.fd]);
+				continue;
 			}
 
 			if (events[i].data.fd == me->listen_sock) {
@@ -311,10 +343,18 @@ static void *worker_func(void *arg)
 			} else if (events[i].data.fd == me->event_fd) {
 				on_event();
 			} else {
-				on_read(conns[events[i].data.fd]);
+				struct connection *conn = conns[events[i].data.fd];
+				if (conn->state == READING)
+					on_read(conn);
+				else if (conn->state == WRITING)
+					on_write(conn);
 			}
 		}
-		memset(events, 0, sizeof(struct epoll_event) * BACKLOG);
+	}
+
+	if (errno == EINTR) {
+		// Should be safe to go back to epoll_wait
+		goto again;
 	}
 	// If we get here, epoll_wait returned an error
 	perror("epoll_wait():");
@@ -324,7 +364,7 @@ static void *worker_func(void *arg)
 void on_event(void)
 {
 	uint64_t cause;
-	
+
 	if (read(me->event_fd, &cause, sizeof(cause)) != sizeof(cause)) {
 		if (errno == EAGAIN || errno == EWOULDBLOCK) {
 			return;
@@ -332,14 +372,9 @@ void on_event(void)
 		perror("read from event fd:");
 		exit(1);
 	}
-			
-	handle_new_conns();  
 
-}
+	handle_new_conns();
 
-void *dummy_worker(void *arg)
-{
-	return arg;
 }
 
 void init_threads(uint64_t nr_cpus)
@@ -361,8 +396,6 @@ void init_threads(uint64_t nr_cpus)
 	}
 
 	pthread_mutex_lock(&worker_hang_lock);
-
-	pthread_create(&dummy, &attrs, dummy_worker, NULL);
 
 	for (uint64_t i = 0; i < nr_cpus; i++) {
 		CPU_ZERO_S(CPU_ALLOC_SIZE(nr_cpus), worker_cpu);
@@ -394,19 +427,18 @@ void on_close(void *arg)
 	int closed_fd;
 
 	closed_fd = conn->fd;
-				
+
 	conns[closed_fd] = NULL;
-				
+
 	if (epoll_ctl(me->epoll_fd, EPOLL_CTL_DEL, closed_fd, NULL)) {
 		perror("epoll_ctl remove closed:");
 		exit(1);
 	}
 
 	close(closed_fd);
-	pthread_mutex_unlock(&conn->lock);
 	pthread_mutex_destroy(&conn->lock);
 	me->conn_count++;
-	
+
 	cache_free(msg_cache, conn->buffer, me->index);
 	cache_free(conn_cache, conn, me->index);
 }

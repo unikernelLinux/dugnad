@@ -39,5 +39,6 @@
 #define READING 2
 #define WRITING 3
 #define CLOSING 4
+#define LISTENING 5
 
 #endif
