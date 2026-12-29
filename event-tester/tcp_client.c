@@ -35,6 +35,7 @@
 #define BATCH_SIZE 1
 #endif
 
+
 #ifndef TXN_COUNT
 #define TXN_COUNT 1000
 #endif
@@ -123,6 +124,7 @@ static void usage(void)
 	CONT("Default is timers.tsv");
 	OPTION("--perf-stats,-S [name]", "Use [name] for the perf stats tab seperated value file.");
 	CONT("Default is perf-stats.tsv");
+	OPTION("--skip-stats,-k", "Skip fetching server stats");
 }
 
 extern int errno;
@@ -430,7 +432,7 @@ static void *worker_func(void *arg)
 		perror("epoll_create1():");
 		exit(1);
 	}
-	
+
 	me->clients = calloc(clients_per_thread, sizeof(struct client));
 	if (!me->clients) {
 		perror("OOM");
@@ -472,7 +474,7 @@ static void *worker_func(void *arg)
 	// Run Experiment
 	for (i = 0; i < clients_per_thread; i++) {
 		/*
-		 * Initialize all our clients, when this funciton returns here we know that all our clients 
+		 * Initialize all our clients, when this funciton returns here we know that all our clients
 		 * need epoll to tell us that there is work to do. We don't expect any completed
 		 * transactions here, but for completeness
 		 */
@@ -623,8 +625,9 @@ int main(int argc, char **argv)
 	struct addrinfo *stats_server;
 	uint64_t perf_sz = 0;
 	char *perf_buf;
+	int skip_stats = 0;
 
-	char opt_str[] = "hp:m:c:b:t:T:o:s:S:";
+	char opt_str[] = "hp:m:c:b:t:T:o:s:S:k";
 	struct option long_opts[] = {
 		{"help",		no_argument,       NULL, 'h'},
 		{"port",		required_argument, NULL, 'p'},
@@ -636,6 +639,7 @@ int main(int argc, char **argv)
 		{"thread-count",	required_argument, NULL, 'T'},
 		{"output",		required_argument, NULL, 'o'},
 		{"perf-stats",		required_argument, NULL, 'S'},
+		{"skip-stats",		no_argument, NULL, 'k'},
 		{0}
 	};
 
@@ -689,6 +693,10 @@ int main(int argc, char **argv)
 
 		case 'S':
 			stat_file = optarg;
+			break;
+
+		case 'k':
+			skip_stats = 1;
 			break;
 
 		default:
@@ -754,7 +762,7 @@ int main(int argc, char **argv)
 	 * the virtual over-allocation is cheap.
 	 */
 	max_events *= 8;
-	
+
 	hdr_size = sizeof(struct TscLog);
 	entry_size = TscLogEntrySize(4) * max_events;
 
@@ -827,76 +835,78 @@ int main(int argc, char **argv)
 		}
 	}
 
-	// Collect perf stats from server and write to disk
-	fd = open(stat_file, O_WRONLY | O_CREAT | O_TRUNC,
-			S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
-	if (fd < 0) {
-		perror("open():");
-		exit(1);
-	}
+	if (!skip_stats) {
+		// Collect perf stats from server and write to disk
+		fd = open(stat_file, O_WRONLY | O_CREAT | O_TRUNC,
+				S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
+		if (fd < 0) {
+			perror("open():");
+			exit(1);
+		}
 
-	stat_sock = socket(AF_INET, SOCK_STREAM, 0);
-	if (stat_sock < 0) {
-		perror("socket():");
-		close(fd);
-		exit(1);
-	}
+		stat_sock = socket(AF_INET, SOCK_STREAM, 0);
+		if (stat_sock < 0) {
+			perror("socket():");
+			close(fd);
+			exit(1);
+		}
 
-	if (setsockopt(stat_sock, SOL_SOCKET, SO_REUSEPORT, &optval, sizeof(optval)) < 0) {
-		perror("setsockopt():");
-		close(fd);
-		close(stat_sock);
-		exit(1);
-	}
-
-	if (do_connect(stat_sock, stats_server->ai_addr, stats_server->ai_addrlen) != READY) {
-		close(fd);
-		close(stat_sock);
-		exit(1);
-	}
-
-	if (read(stat_sock, &perf_sz, sizeof(uint64_t)) <= 0) {
-		perror("read buf size:");
-		printf("Failed to get buffer size for perf events, aborting\n");
-		close(fd);
-		close(stat_sock);
-		exit(1);
-	}
-
-	perf_buf = calloc(perf_sz, 1);
-	if (!perf_buf) {
-		perror("OOM:");
-		close(fd);
-		close(stat_sock);
-		exit(1);
-	}
-
-	do {
-		optval = read(stat_sock, &perf_buf[index], perf_sz - index);
-		if (optval < 0) {
-			perror("perf stat read:");
+		if (setsockopt(stat_sock, SOL_SOCKET, SO_REUSEPORT, &optval, sizeof(optval)) < 0) {
+			perror("setsockopt():");
 			close(fd);
 			close(stat_sock);
 			exit(1);
 		}
-		index += optval;
-	} while (optval > 0 && index < perf_sz);
 
-	shutdown(stat_sock, SHUT_WR);
-	close(stat_sock);
-
-	index = 0;
-	do {
-		optval = write(fd, &(perf_buf[index]), perf_sz - index);
-		if (optval < 0) {
-			perror("perf stat write:");
+		if (do_connect(stat_sock, stats_server->ai_addr, stats_server->ai_addrlen) != READY) {
 			close(fd);
+			close(stat_sock);
 			exit(1);
 		}
-		index += optval;
-	} while (optval > 0 && index < perf_sz);
 
-	close(fd);
+		if (read(stat_sock, &perf_sz, sizeof(uint64_t)) <= 0) {
+			perror("read buf size:");
+			printf("Failed to get buffer size for perf events, aborting\n");
+			close(fd);
+			close(stat_sock);
+			exit(1);
+		}
+
+		perf_buf = calloc(perf_sz, 1);
+		if (!perf_buf) {
+			perror("OOM:");
+			close(fd);
+			close(stat_sock);
+			exit(1);
+		}
+
+		do {
+			optval = read(stat_sock, &perf_buf[index], perf_sz - index);
+			if (optval < 0) {
+				perror("perf stat read:");
+				close(fd);
+				close(stat_sock);
+				exit(1);
+			}
+			index += optval;
+		} while (optval > 0 && index < perf_sz);
+
+		shutdown(stat_sock, SHUT_WR);
+		close(stat_sock);
+
+		index = 0;
+		do {
+			optval = write(fd, &(perf_buf[index]), perf_sz - index);
+			if (optval < 0) {
+				perror("perf stat write:");
+				close(fd);
+				exit(1);
+			}
+			index += optval;
+		} while (optval > 0 && index < perf_sz);
+
+		close(fd);
+	}
 
 	// Check for log overflow before dumping — overflow means the buffer size
 	// estimate was too small and some events were silently dropped.
